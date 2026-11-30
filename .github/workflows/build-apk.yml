@@ -45,11 +45,11 @@ jobs:
           echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
           echo "Detected PROJECT_DIR=$PROJECT_DIR, GRADLE_VERSION=$GRADLE_VERSION, APK_PATH=$APK_PATH"
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Android SDK via sdkmanager
         shell: bash
