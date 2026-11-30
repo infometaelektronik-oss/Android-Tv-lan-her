@@ -40,7 +40,11 @@ class SettingsDialogs(
     private val onStartScreensaverNow: () -> Unit
 ) {
 
+    private var activeQuickDialog: Dialog? = null
+    private var activeSettingsDialog: Dialog? = null
+
     fun showMainSettings() {
+        if (activeSettingsDialog?.isShowing == true) return
         val rows = listOf(
             DialogRowItem(
                 title = context.getString(R.string.settings_system_btn),
@@ -122,7 +126,7 @@ class SettingsDialogs(
             )
         )
 
-        AppDrawerDialogs.showSimpleRowDialog(
+        activeSettingsDialog = AppDrawerDialogs.showSimpleRowDialog(
             context = context,
             title = context.getString(R.string.settings_title),
             subtitle = "Kumanda ile yukarı/aşağı seçin",
@@ -131,6 +135,7 @@ class SettingsDialogs(
     }
 
     fun showQuickMenu() {
+        if (activeQuickDialog?.isShowing == true) return
         val rows = listOf(
             DialogRowItem(
                 title = context.getString(R.string.quick_sound),
@@ -171,7 +176,7 @@ class SettingsDialogs(
                 onClick = { showMainSettings() }
             )
         )
-        AppDrawerDialogs.showSimpleRowDialog(
+        activeQuickDialog = AppDrawerDialogs.showSimpleRowDialog(
             context = context,
             title = context.getString(R.string.quick_menu_title),
             subtitle = "Sık kullanılan kısayollar",

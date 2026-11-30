@@ -14,6 +14,7 @@ import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 object TvImageLoader {
@@ -187,9 +188,9 @@ object TvImageLoader {
     fun formatBytes(bytes: Long): String {
         if (bytes < 1024L) return "$bytes B"
         val kb = bytes / 1024.0
-        if (kb < 1024.0) return String.format("%.1f KB", kb)
+        if (kb < 1024.0) return String.format(Locale.getDefault(), "%.1f KB", kb)
         val mb = kb / 1024.0
-        return String.format("%.1f MB", mb)
+        return String.format(Locale.getDefault(), "%.1f MB", mb)
     }
 
     private fun deleteDirContents(dir: File?): Long {

@@ -21,6 +21,13 @@ class HomeCardAdapter(
         private set
 
     fun submitItems(newItems: List<HomeCardItem>, largeText: Boolean) {
+        val sameOrder = items.size == newItems.size &&
+            items.indices.all { i ->
+                items[i].id == newItems[i].id &&
+                    items[i].title == newItems[i].title &&
+                    items[i].subtitle == newItems[i].subtitle
+            }
+        if (sameOrder && isLargeText == largeText) return
         items.clear()
         items.addAll(newItems)
         isLargeText = largeText

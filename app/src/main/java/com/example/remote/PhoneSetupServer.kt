@@ -23,6 +23,7 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.Locale
 
 class PhoneSetupServer(
     private val context: Context,
@@ -240,6 +241,7 @@ class PhoneSetupServer(
         val ipInt = wm?.connectionInfo?.ipAddress ?: 0
         if (ipInt != 0) {
             return String.format(
+                Locale.US,
                 "%d.%d.%d.%d",
                 ipInt and 0xff,
                 ipInt shr 8 and 0xff,
@@ -349,11 +351,12 @@ function move(i,dir){
   const t=state.cardOrder[i]; state.cardOrder[i]=state.cardOrder[j]; state.cardOrder[j]=t;
   renderOrder();
 }
+function escHtml(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function renderApps(){
   const el=document.getElementById('appsList'); el.innerHTML='';
   state.apps.forEach((a,idx)=>{
     const d=document.createElement('div'); d.className='row';
-    d.innerHTML='<span>'+a.label+'</span><div><label style="display:inline;margin-right:10px"><input type="checkbox" '+(a.pinned?'checked':'')+' onchange="state.apps['+idx+'].pinned=this.checked"> Sabitle</label><label style="display:inline"><input type="checkbox" '+(a.hidden?'checked':'')+' onchange="state.apps['+idx+'].hidden=this.checked"> Gizle</label></div>';
+    d.innerHTML='<span>'+escHtml(a.label)+'</span><div><label style="display:inline;margin-right:10px"><input type="checkbox" '+(a.pinned?'checked':'')+' onchange="state.apps['+idx+'].pinned=this.checked"> Sabitle</label><label style="display:inline"><input type="checkbox" '+(a.hidden?'checked':'')+' onchange="state.apps['+idx+'].hidden=this.checked"> Gizle</label></div>';
     el.appendChild(d);
   });
 }

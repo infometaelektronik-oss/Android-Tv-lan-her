@@ -191,7 +191,7 @@ object AppDrawerDialogs {
         subtitle: String?,
         rows: List<DialogRowItem>,
         refreshOnClick: (() -> Unit)? = null
-    ) {
+    ): Dialog {
         val dialog = Dialog(context, R.style.SadeTvDialog)
         dialog.setContentView(R.layout.dialog_list)
         val tvTitle = dialog.findViewById<TextView>(R.id.tvDialogTitle)
@@ -213,6 +213,7 @@ object AppDrawerDialogs {
         }
         dialog.show()
         rv.post { rv.getChildAt(0)?.requestFocus() }
+        return dialog
     }
 
     private class AppGridHolder(view: View) : RecyclerView.ViewHolder(view) {
