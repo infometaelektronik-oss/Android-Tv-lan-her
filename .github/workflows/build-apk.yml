@@ -1,4 +1,4 @@
-name: Build SadeTV Debug APK
+name: Build Vector TV Launcher Debug APK
 
 on:
   push:
@@ -11,7 +11,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v5
 
       - name: Detect Gradle project directory and version
         id: detect
@@ -76,10 +76,19 @@ jobs:
             "build-tools;36.0.0"
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-36.1" || true
 
+      - name: Cache Robolectric runtime jars
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-${{ hashFiles('**/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: ${{ steps.detect.outputs.gradle_version }}
+          cache-provider: 'basic'
 
       - name: Ensure Gradle Wrapper is ready
         working-directory: ${{ steps.detect.outputs.project_dir }}
@@ -104,14 +113,21 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Run unit tests & build Debug APK
+      - name: Build Debug APK
+        id: build_apk
         working-directory: ${{ steps.detect.outputs.project_dir }}
         shell: bash
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon --no-configuration-cache
 
       - name: Upload Debug APK Artifact
+        if: steps.build_apk.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
-          name: SadeTV-debug-apk
+          name: VectorTVLauncher-debug-apk
           path: ${{ steps.detect.outputs.apk_path }}
           if-no-files-found: error
+
+      - name: Run unit tests
+        working-directory: ${{ steps.detect.outputs.project_dir }}
+        shell: bash
+        run: ./gradlew testDebugUnitTest --no-daemon --no-configuration-cache
