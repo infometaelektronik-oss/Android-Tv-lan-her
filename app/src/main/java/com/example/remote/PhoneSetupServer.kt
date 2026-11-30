@@ -263,7 +263,7 @@ class PhoneSetupServer(
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>SadeTV Uzaktan Kurulum</title>
+<title>Vector TV Launcher Uzaktan Kurulum</title>
 <style>
   body{font-family:-apple-system,system-ui,sans-serif;background:#0b0e14;color:#f8fafc;margin:0;padding:18px}
   .wrap{max-width:560px;margin:0 auto}
@@ -281,7 +281,7 @@ class PhoneSetupServer(
 </head>
 <body>
 <div class="wrap">
-  <h1>SadeTV Uzaktan Kurulum</h1>
+  <h1>Vector TV Launcher Uzaktan Kurulum</h1>
   <p class="sub">TV ile aynı Wi-Fi üzerinden şehir, kart sırası ve uygulamaları düzenleyin.</p>
   <div class="card">
     <label><input type="checkbox" id="cityAuto"/> Otomatik Konum (IP ile)</label>
@@ -323,7 +323,7 @@ class PhoneSetupServer(
   <div class="status" id="status"></div>
 </div>
 <script>
-const cardLabels={youtube:"YouTube",television:"Televizyon",tgdizifilm:"TG Dizi Film",resume_last:"Son İzlenen",clear_cache:"Önbellek Temizle",all_apps:"Tüm Uygulamalar"};
+const cardLabels={youtube:"YouTube",television:"Televizyon",tv_series:"TV Dizileri",tgdizifilm:"TG Dizi Film",resume_last:"Son İzlenen",clear_cache:"Önbellek Temizle",all_apps:"Tüm Uygulamalar"};
 let state={};
 async function load(){
   const r=await fetch('/api/state'); state=await r.json();

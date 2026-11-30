@@ -5,6 +5,7 @@ import android.graphics.drawable.Drawable
 enum class CardType {
     YOUTUBE,
     TELEVISION,
+    TV_SERIES,
     TGDIZIFILM,
     PINNED_APP,
     RESUME_LAST,
@@ -75,4 +76,12 @@ data class TvSourceOption(
     val key: String,
     val label: String,
     val subtitle: String
+)
+
+data class SeriesChannelItem(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val url: String,
+    val logoRes: Int
 )

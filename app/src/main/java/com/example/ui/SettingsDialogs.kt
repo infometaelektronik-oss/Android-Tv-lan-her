@@ -20,8 +20,10 @@ import com.example.R
 import com.example.data.LauncherPrefs
 import com.example.data.WallpaperRepository
 import com.example.data.WeatherRepository
+import com.example.data.YouTubeRepository
 import com.example.model.WallpaperItem
 import com.example.remote.PhoneSetupServer
+import com.example.tv.DefaultLauncherHelper
 import com.example.util.TvImageLoader
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -30,6 +32,7 @@ class SettingsDialogs(
     private val context: Context,
     private val prefs: LauncherPrefs,
     private val weatherRepo: WeatherRepository,
+    private val youtubeRepo: YouTubeRepository,
     private val wallpaperRepo: WallpaperRepository,
     private val scope: CoroutineScope,
     private val onStateChanged: () -> Unit,
@@ -37,7 +40,9 @@ class SettingsDialogs(
     private val onWeatherForceRefresh: () -> Unit,
     private val onYouTubeForceRefresh: () -> Unit,
     private val onClearCacheRequested: () -> Unit,
-    private val onStartScreensaverNow: () -> Unit
+    private val onStartScreensaverNow: () -> Unit,
+    private val onShowDefaultLauncherWizard: () -> Unit,
+    private val onOpenSearchRequested: () -> Unit
 ) {
 
     private var activeQuickDialog: Dialog? = null
@@ -45,12 +50,20 @@ class SettingsDialogs(
 
     fun showMainSettings() {
         if (activeSettingsDialog?.isShowing == true) return
+        val isDefaultHome = DefaultLauncherHelper.isDefaultHomeLauncher(context)
+
         val rows = listOf(
             DialogRowItem(
                 title = context.getString(R.string.settings_system_btn),
                 desc = context.getString(R.string.settings_system_desc),
                 iconRes = R.drawable.ic_settings_gear,
                 onClick = { openSystemIntent(Settings.ACTION_SETTINGS) }
+            ),
+            DialogRowItem(
+                title = context.getString(R.string.settings_set_home),
+                desc = "Ana Sayfa tuşuna basınca Vector TV Launcher kalıcı açık kalsın",
+                value = if (isDefaultHome) "Kalıcı" else "Ayarla",
+                onClick = { onShowDefaultLauncherWizard() }
             ),
             DialogRowItem(
                 title = context.getString(R.string.settings_large_text),
@@ -69,11 +82,21 @@ class SettingsDialogs(
             ),
             DialogRowItem(
                 title = context.getString(R.string.settings_tv_input),
-                desc = "Dahili uydu / TV izle kaynağını belirle",
-                value = if (prefs.preferredTvTarget.isBlank()) "Otomatik" else "Özel",
+                desc = "Dahili uydu / TV izle kaynağını sabitle",
+                value = if (prefs.preferredTvTarget.isBlank()) "Otomatik" else "Sabit",
                 onClick = {
                     AppDrawerDialogs.showTvSourcePicker(context, prefs) {
                         Toast.makeText(context, "${it.label} seçildi", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            ),
+            DialogRowItem(
+                title = context.getString(R.string.settings_youtube_app),
+                desc = "YouTube kartı hangi TV uygulamasını açsın",
+                value = if (prefs.preferredYouTubePackage.isBlank()) "Otomatik" else "Özel",
+                onClick = {
+                    AppDrawerDialogs.showYouTubeAppPicker(context, prefs) { label ->
+                        Toast.makeText(context, "YouTube uygulaması: $label", Toast.LENGTH_SHORT).show()
                     }
                 }
             ),
@@ -82,7 +105,7 @@ class SettingsDialogs(
                 desc = if (prefs.youtubeSourceMode == LauncherPrefs.YT_MODE_POPULAR)
                     "Genel Popüler Videolar"
                 else
-                    "Seçili Kanalların Son Videoları",
+                    "Seçili Kanallar (@kanal veya UC...)",
                 value = "Düzenle",
                 onClick = { showYouTubeSettingsDialog() }
             ),
@@ -118,11 +141,6 @@ class SettingsDialogs(
                     prefs.screensaverMinutes = next
                     onStateChanged()
                 }
-            ),
-            DialogRowItem(
-                title = context.getString(R.string.settings_set_home),
-                desc = "TV açılınca doğrudan SadeTV başlasın",
-                onClick = { openSystemIntent(Settings.ACTION_HOME_SETTINGS) }
             )
         )
 
@@ -137,6 +155,17 @@ class SettingsDialogs(
     fun showQuickMenu() {
         if (activeQuickDialog?.isShowing == true) return
         val rows = listOf(
+            DialogRowItem(
+                title = context.getString(R.string.quick_search_apps),
+                desc = "Yazarak veya sesle yüklü uygulama ara",
+                iconRes = R.drawable.ic_search,
+                onClick = { onOpenSearchRequested() }
+            ),
+            DialogRowItem(
+                title = context.getString(R.string.settings_set_home),
+                desc = "Vector TV Launcher'ı kalıcı ana ekran yap",
+                onClick = { onShowDefaultLauncherWizard() }
+            ),
             DialogRowItem(
                 title = context.getString(R.string.quick_sound),
                 desc = "Hoparlör, çıkış ve ses düzeyi",
@@ -278,6 +307,12 @@ class SettingsDialogs(
     private fun showYouTubeSettingsDialog() {
         val rows = listOf(
             DialogRowItem(
+                title = "Özel Kanal Ekle (@kullanıcıadı veya Link)",
+                desc = "Örn: @BarisOzcan, @trthaber veya kanal linki",
+                value = "Ekle",
+                onClick = { showAddYouTubeChannelDialog() }
+            ),
+            DialogRowItem(
                 title = "Belirli Kanalların Son Videoları",
                 desc = "Anahtarsız RSS veya API ile takip edilen kanallar",
                 value = if (prefs.youtubeSourceMode == LauncherPrefs.YT_MODE_CHANNEL) "Seçili" else null,
@@ -298,7 +333,7 @@ class SettingsDialogs(
                 }
             ),
             DialogRowItem(
-                title = "Kanal ID'lerini Düzenle",
+                title = "Tüm Kanal Listesini Düzenle",
                 desc = "Şu anki: ${prefs.youtubeChannelIds}",
                 onClick = { showYouTubeEditDialog() }
             ),
@@ -316,13 +351,40 @@ class SettingsDialogs(
         )
     }
 
+    private fun showAddYouTubeChannelDialog() {
+        val input = EditText(context).apply {
+            hint = "Örn: @trthaber veya UC..."
+        }
+        AlertDialog.Builder(context)
+            .setTitle("YouTube Kanalı Ekle")
+            .setMessage("@kullanıcıadı, kanal URL'si veya UC... kanal ID yazabilirsiniz.")
+            .setView(input)
+            .setPositiveButton("Ekle ve Yenile") { _, _ ->
+                val raw = input.text.toString().trim()
+                if (raw.isNotEmpty()) {
+                    Toast.makeText(context, "Kanal kontrol ediliyor…", Toast.LENGTH_SHORT).show()
+                    scope.launch {
+                        val resolvedOk = youtubeRepo.addCustomChannel(raw)
+                        Toast.makeText(
+                            context,
+                            if (resolvedOk) "Kanal eklendi ve videolar yenileniyor" else "Kanal eklendi (RSS denenecek)",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        onYouTubeForceRefresh()
+                    }
+                }
+            }
+            .setNegativeButton("İptal", null)
+            .show()
+    }
+
     private fun showYouTubeEditDialog() {
         val input = EditText(context).apply {
             setText(prefs.youtubeChannelIds)
-            hint = "Virgülle ayrılmış UC... kanal ID'leri"
+            hint = "Virgülle ayrılmış @kanal veya UC... ID'leri"
         }
         AlertDialog.Builder(context)
-            .setTitle("YouTube Kanal ID'leri")
+            .setTitle("YouTube Kanal Listesi")
             .setView(input)
             .setPositiveButton("Kaydet") { _, _ ->
                 prefs.youtubeChannelIds = input.text.toString().trim()

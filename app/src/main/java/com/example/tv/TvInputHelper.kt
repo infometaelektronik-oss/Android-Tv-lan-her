@@ -26,12 +26,29 @@ object TvInputHelper {
         "com.vestel.tv",
         "com.realtek.tv",
         "com.droidlogic.tv",
+        "com.droidlogic.tvinput",
         "com.amlogic.tv",
+        "com.sony.dtv.tvx",
+        "com.tpv.tv",
+        "com.philips.tv",
+        "com.skyworth.tv",
+        "com.changhong.tv",
+        "com.haier.tv",
         "org.dtvkit.inputsource"
     )
 
+    private val knownYouTubePackages = listOf(
+        "com.google.android.youtube.tv",
+        "com.liskovsoft.smarttubetv.beta",
+        "com.liskovsoft.smarttubetv",
+        "com.teamsmart.videomanager.tv",
+        "com.google.android.youtube",
+        "app.revanced.android.youtube",
+        "org.schabi.newpipe"
+    )
+
     private val tvKeywords = listOf(
-        "tv izle", "canlı tv", "live tv", "televizyon", "uydu", "satellite", "dtv", "tuner"
+        "tv izle", "canlı tv", "live tv", "televizyon", "uydu", "satellite", "dtv", "tuner", "kanallar"
     )
 
     fun queryInstalledApps(context: Context, includeHidden: Boolean, hiddenSet: Set<String>): List<InstalledAppInfo> {
@@ -68,49 +85,47 @@ object TvInputHelper {
         return map.values.sortedBy { it.label.lowercase() }
     }
 
+    fun discoverYouTubeApps(context: Context): List<InstalledAppInfo> {
+        val all = queryInstalledApps(context, includeHidden = true, hiddenSet = emptySet())
+        val matched = all.filter { app ->
+            val pkgLower = app.packageName.lowercase()
+            val lblLower = app.label.lowercase()
+            knownYouTubePackages.any { it.equals(pkgLower, ignoreCase = true) } ||
+                (pkgLower.contains("youtube") && !pkgLower.contains("kids") && !pkgLower.contains("music")) ||
+                pkgLower.contains("smarttube") ||
+                lblLower.contains("youtube") ||
+                lblLower.contains("smarttube")
+        }
+        return matched.sortedWith(
+            compareBy<InstalledAppInfo> { app ->
+                val idx = knownYouTubePackages.indexOfFirst { it.equals(app.packageName, ignoreCase = true) }
+                if (idx >= 0) idx else 100
+            }.thenByDescending { it.isTvApp }
+        )
+    }
+
     fun discoverAllTvSources(context: Context): List<TvSourceOption> {
         val options = mutableListOf<TvSourceOption>()
         options.add(
             TvSourceOption(
                 key = "",
                 label = "Otomatik Algıla (Önerilen)",
-                subtitle = "Dahili uydu / TV izle girişini otomatik bulur"
+                subtitle = "En kararlı TV / Uydu uygulamasını otomatik seçer"
             )
         )
 
         val pm = context.packageManager
-        // 1. Android TV Input Framework (TIF) inputs
-        val tvInputManager = context.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager
-        if (tvInputManager != null) {
-            runCatching {
-                tvInputManager.tvInputList.forEach { input ->
-                    val label = input.loadLabel(context)?.toString()?.takeIf { it.isNotBlank() }
-                        ?: input.id
-                    val typeLabel = when (input.type) {
-                        TvInputInfo.TYPE_TUNER -> "Dahili Uydu / Tuner"
-                        TvInputInfo.TYPE_HDMI -> "HDMI Girişi"
-                        TvInputInfo.TYPE_COMPONENT -> "Component"
-                        TvInputInfo.TYPE_COMPOSITE -> "AV / Composite"
-                        else -> "TV Girişi (${input.id.substringAfterLast('/')})"
-                    }
-                    options.add(
-                        TvSourceOption(
-                            key = "TIF:${input.id}",
-                            label = label,
-                            subtitle = typeLabel
-                        )
-                    )
-                }
-            }
-        }
-
-        // 2. Installed OEM Live TV / "TV izle" activities
-        val candidates = mutableListOf<ResolveInfo>()
-        candidates.addAll(queryActivities(pm, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)))
-        candidates.addAll(queryActivities(pm, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)))
-
         val seen = HashSet<String>()
-        candidates.forEach { info ->
+
+        // 1. Installed OEM Live TV / "TV izle" activities first (most reliable, never shows "No channels")
+        val leanbackActivities = queryActivities(pm, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER))
+        val standardActivities = queryActivities(pm, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))
+        val allActivities = leanbackActivities + standardActivities
+
+        val tvMatchedOptions = mutableListOf<TvSourceOption>()
+        val otherAppOptions = mutableListOf<TvSourceOption>()
+
+        allActivities.forEach { info ->
             val pkg = info.activityInfo.packageName
             val cls = info.activityInfo.name
             val key = "ACT:$pkg/$cls"
@@ -118,34 +133,67 @@ object TvInputHelper {
 
             val label = info.loadLabel(pm).toString()
             val lower = label.lowercase()
-            val isTvMatch = knownTvPackages.any { pkg.startsWith(it) } ||
+            val isTvMatch = knownTvPackages.any { pkg.startsWith(it, ignoreCase = true) } ||
                 tvKeywords.any { lower.contains(it) } ||
-                pkg.contains(".tv") || pkg.contains("dtv")
+                lower == "tv" ||
+                pkg.contains(".tv.") || pkg.endsWith(".tv") || pkg.contains("dtv")
 
-            if (isTvMatch) {
-                options.add(
-                    TvSourceOption(
-                        key = key,
-                        label = label,
-                        subtitle = "Uygulama: $pkg"
+            val opt = TvSourceOption(
+                key = key,
+                label = label,
+                subtitle = if (isTvMatch) "Önerilen TV Uygulaması ($pkg)" else "Uygulama: $pkg"
+            )
+            if (isTvMatch) tvMatchedOptions.add(opt) else otherAppOptions.add(opt)
+        }
+
+        options.addAll(tvMatchedOptions)
+
+        // 2. Android TV Input Framework (TIF) inputs
+        val tvInputManager = context.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager
+        if (tvInputManager != null) {
+            runCatching {
+                tvInputManager.tvInputList.forEach { input ->
+                    val label = input.loadLabel(context)?.toString()?.takeIf { it.isNotBlank() }
+                        ?: input.id
+                    val typeLabel = when (input.type) {
+                        TvInputInfo.TYPE_TUNER -> "TIF Dahili Uydu / Tuner"
+                        TvInputInfo.TYPE_HDMI -> "TIF HDMI Girişi"
+                        TvInputInfo.TYPE_COMPONENT -> "TIF Component"
+                        TvInputInfo.TYPE_COMPOSITE -> "TIF AV / Composite"
+                        else -> "TIF Girişi (${input.id.substringAfterLast('/')})"
+                    }
+                    options.add(
+                        TvSourceOption(
+                            key = "TIF:${input.id}",
+                            label = "$label (TIF)",
+                            subtitle = typeLabel
+                        )
                     )
-                )
+                }
             }
         }
 
+        // 3. Remaining installed apps in case OEM named the TV/Satellite app unusually
+        options.addAll(otherAppOptions)
         return options
     }
 
     fun launchTelevision(context: Context, prefs: LauncherPrefs): Boolean {
         val preferred = prefs.preferredTvTarget.trim()
-        if (preferred.isNotEmpty()) {
-            if (tryLaunchKey(context, preferred)) {
-                prefs.saveLastWatched("Televizyon", "TV_KEY", preferred)
-                return true
-            }
+        if (preferred.isNotEmpty() && tryLaunchKey(context, preferred)) {
+            prefs.lastWorkingTvTarget = preferred
+            prefs.saveLastWatched("Televizyon", "TV_KEY", preferred)
+            return true
         }
 
-        // 1. Try OEM "TV izle" / Live TV activity matching keywords first (most reliable on OEM TVs)
+        // Reuse last working target to prevent jumping between inputs or flaky "no channels" screens
+        val lastWorking = prefs.lastWorkingTvTarget.trim()
+        if (lastWorking.isNotEmpty() && lastWorking != preferred && tryLaunchKey(context, lastWorking)) {
+            prefs.saveLastWatched("Televizyon", "TV_KEY", lastWorking)
+            return true
+        }
+
+        // 1. Prioritize direct OEM Live TV / Satellite Activity (avoids flaky TvContract "Kanal yok" URI bugs)
         val pm = context.packageManager
         val allActivities = queryActivities(
             pm,
@@ -155,26 +203,39 @@ object TvInputHelper {
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         )
 
-        val matchedTv = allActivities.firstOrNull { info ->
-            val pkg = info.activityInfo.packageName
-            val label = info.loadLabel(pm).toString().lowercase()
-            pkg != context.packageName && (
-                label.contains("tv izle") ||
-                    label.contains("live tv") ||
-                    label.contains("canlı tv") ||
-                    knownTvPackages.any { pkg.equals(it, ignoreCase = true) }
-                )
-        }
+        val matchedTv = allActivities
+            .filter { it.activityInfo.packageName != context.packageName }
+            .sortedBy { info ->
+                val pkg = info.activityInfo.packageName.lowercase()
+                val label = info.loadLabel(pm).toString().lowercase()
+                when {
+                    label.contains("tv izle") || label.contains("canlı tv") || label.contains("live tv") -> 0
+                    knownTvPackages.any { pkg.startsWith(it) } -> 1
+                    tvKeywords.any { label.contains(it) } || label == "tv" -> 2
+                    pkg.endsWith(".tv") || pkg.contains("dtv") -> 3
+                    else -> 99
+                }
+            }
+            .firstOrNull { info ->
+                val pkg = info.activityInfo.packageName.lowercase()
+                val label = info.loadLabel(pm).toString().lowercase()
+                knownTvPackages.any { pkg.startsWith(it) } ||
+                    tvKeywords.any { label.contains(it) } ||
+                    label == "tv" ||
+                    pkg.endsWith(".tv") ||
+                    pkg.contains("dtv")
+            }
 
         if (matchedTv != null) {
             val key = "ACT:${matchedTv.activityInfo.packageName}/${matchedTv.activityInfo.name}"
             if (tryLaunchKey(context, key)) {
+                prefs.lastWorkingTvTarget = key
                 prefs.saveLastWatched(matchedTv.loadLabel(pm).toString(), "TV_KEY", key)
                 return true
             }
         }
 
-        // 2. Try TV Input Framework (TIF) tuner input
+        // 2. Fallback: TIF tuner provider package / channels URI
         val tvInputManager = context.getSystemService(Context.TV_INPUT_SERVICE) as? TvInputManager
         if (tvInputManager != null) {
             val tuner = runCatching {
@@ -185,6 +246,7 @@ object TvInputHelper {
             if (tuner != null) {
                 val key = "TIF:${tuner.id}"
                 if (tryLaunchKey(context, key)) {
+                    prefs.lastWorkingTvTarget = key
                     val lbl = tuner.loadLabel(context)?.toString() ?: "Uydu Yayını"
                     prefs.saveLastWatched(lbl, "TV_KEY", key)
                     return true
@@ -192,9 +254,9 @@ object TvInputHelper {
             }
         }
 
-        // 3. Generic TvContract Live Channels intent fallback
+        // 3. Final fallback: generic Channels URI
         val channelsIntent = Intent(Intent.ACTION_VIEW, TvContract.Channels.CONTENT_URI).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
         if (tryStartActivity(context, channelsIntent)) {
             prefs.saveLastWatched("Televizyon", "URI", TvContract.Channels.CONTENT_URI.toString())
@@ -214,17 +276,16 @@ object TvInputHelper {
             }
             key.startsWith("TIF:") -> {
                 val inputId = key.removePrefix("TIF:")
+                // Prefer launching the TIF service's companion package first if it exists, avoiding empty channel dialog
+                val pkg = inputId.substringBefore("/")
+                if (pkg.isNotBlank() && launchPackage(context, pkg)) {
+                    return true
+                }
                 val uri = TvContract.buildChannelsUriForInput(inputId)
                 val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 }
-                if (tryStartActivity(context, intent)) {
-                    true
-                } else {
-                    // Fallback: launch the TIF service's parent package if it has a leanback activity
-                    val pkg = inputId.substringBefore("/")
-                    if (pkg.isNotBlank()) launchPackage(context, pkg) else false
-                }
+                tryStartActivity(context, intent)
             }
             else -> false
         }
@@ -232,57 +293,122 @@ object TvInputHelper {
 
     fun launchPackage(context: Context, packageName: String): Boolean {
         val pm = context.packageManager
-        val intent = pm.getLeanbackLaunchIntentForPackage(packageName)
-            ?: pm.getLaunchIntentForPackage(packageName)
-            ?: return false
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return tryStartActivity(context, intent)
+        val leanback = pm.getLeanbackLaunchIntentForPackage(packageName)
+        if (leanback != null) {
+            leanback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            if (tryStartActivity(context, leanback)) return true
+        }
+        val standard = pm.getLaunchIntentForPackage(packageName)
+        if (standard != null) {
+            standard.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            if (tryStartActivity(context, standard)) return true
+        }
+
+        // Direct activity lookup fallback when getLaunchIntentForPackage returns null on TVs
+        val resolved = queryActivities(pm, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER))
+            .firstOrNull { it.activityInfo.packageName == packageName }
+            ?: queryActivities(pm, Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER))
+                .firstOrNull { it.activityInfo.packageName == packageName }
+
+        if (resolved != null) {
+            return launchApp(context, packageName, resolved.activityInfo.name)
+        }
+        return false
     }
 
     fun launchApp(context: Context, packageName: String, activityName: String?): Boolean {
         if (!activityName.isNullOrBlank()) {
-            val explicit = Intent(Intent.ACTION_MAIN).apply {
+            val leanbackExplicit = Intent(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
+                component = ComponentName(packageName, activityName)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            }
+            if (tryStartActivity(context, leanbackExplicit)) return true
+
+            val launcherExplicit = Intent(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_LAUNCHER)
                 component = ComponentName(packageName, activityName)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
             }
-            if (tryStartActivity(context, explicit)) return true
+            if (tryStartActivity(context, launcherExplicit)) return true
+
+            val plainExplicit = Intent().apply {
+                component = ComponentName(packageName, activityName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            if (tryStartActivity(context, plainExplicit)) return true
         }
         return launchPackage(context, packageName)
     }
 
-    fun launchYouTubeApp(context: Context): Boolean {
-        val candidates = listOf(
-            "com.google.android.youtube.tv",
-            "com.google.android.youtube",
-            "com.liskovsoft.smarttubetv.beta",
-            "com.teamsmart.videomanager.tv"
-        )
-        for (pkg in candidates) {
-            if (launchPackage(context, pkg)) return true
+    fun resolvePreferredYouTubePackage(context: Context, prefs: LauncherPrefs): String? {
+        val preferred = prefs.preferredYouTubePackage.trim()
+        if (preferred.isNotEmpty()) {
+            val installed = discoverYouTubeApps(context).any { it.packageName == preferred }
+            if (installed) return preferred
         }
-        val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com")).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        return tryStartActivity(context, webIntent)
+        return discoverYouTubeApps(context).firstOrNull()?.packageName
     }
 
-    fun launchYouTubeVideo(context: Context, videoId: String): Boolean {
-        val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:$videoId")).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun launchYouTubeApp(context: Context, prefs: LauncherPrefs): Boolean {
+        // 1. Preferred or dynamically discovered YouTube TV / SmartTube app (NEVER browser first)
+        val discovered = discoverYouTubeApps(context)
+        val orderedPkgs = buildList {
+            val pref = prefs.preferredYouTubePackage.trim()
+            if (pref.isNotEmpty()) add(pref)
+            discovered.forEach { if (it.packageName != pref) add(it.packageName) }
+            knownYouTubePackages.forEach { if (!contains(it)) add(it) }
         }
-        if (tryStartActivity(context, appIntent)) return true
 
-        val tvPkgIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$videoId")).apply {
-            setPackage("com.google.android.youtube.tv")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        for (pkg in orderedPkgs) {
+            if (launchPackage(context, pkg)) return true
         }
-        if (tryStartActivity(context, tvPkgIntent)) return true
 
-        val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$videoId")).apply {
+        // 2. Native vnd.youtube scheme fallback (handled by YouTube app if present, never opens Chrome)
+        val vndIntent = Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube://")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return tryStartActivity(context, webIntent)
+        return tryStartActivity(context, vndIntent)
+    }
+
+    fun launchYouTubeVideo(context: Context, videoId: String, prefs: LauncherPrefs): Boolean {
+        val targetPkg = resolvePreferredYouTubePackage(context, prefs)
+        if (!targetPkg.isNullOrBlank()) {
+            val directHttps = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$videoId")).apply {
+                setPackage(targetPkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (tryStartActivity(context, directHttps)) return true
+
+            val directVnd = Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:$videoId")).apply {
+                setPackage(targetPkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (tryStartActivity(context, directVnd)) return true
+        }
+
+        val vndIntent = Intent(Intent.ACTION_VIEW, Uri.parse("vnd.youtube:$videoId")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (tryStartActivity(context, vndIntent)) return true
+
+        // Last resort if only a generic player handles youtube URLs
+        for (pkg in knownYouTubePackages) {
+            val pkgIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$videoId")).apply {
+                setPackage(pkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (tryStartActivity(context, pkgIntent)) return true
+        }
+        return false
     }
 
     fun resumeLastWatched(context: Context, prefs: LauncherPrefs): Boolean {
@@ -291,8 +417,18 @@ object TvInputHelper {
         if (type.isBlank() || payload.isBlank()) return false
         return when (type) {
             "TV_KEY" -> tryLaunchKey(context, payload)
+            "WEBVIEW" -> {
+                val url = payload.substringAfter("|", payload)
+                val title = payload.substringBefore("|", "").takeIf { payload.contains("|") && it.isNotBlank() }
+                val intent = Intent(context, com.example.WebViewActivity::class.java).apply {
+                    putExtra(com.example.WebViewActivity.EXTRA_URL, url)
+                    if (!title.isNullOrBlank()) putExtra(com.example.WebViewActivity.EXTRA_TITLE, title)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                tryStartActivity(context, intent)
+            }
             "URI" -> tryStartActivity(context, Intent(Intent.ACTION_VIEW, Uri.parse(payload)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            "YT_VIDEO" -> launchYouTubeVideo(context, payload)
+            "YT_VIDEO" -> launchYouTubeVideo(context, payload, prefs)
             "APP" -> {
                 val pkg = payload.substringBefore("/")
                 val cls = payload.substringAfter("/", "")

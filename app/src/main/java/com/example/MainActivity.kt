@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -10,9 +11,12 @@ import android.net.NetworkRequest
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.speech.RecognizerIntent
 import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.View
+import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -20,6 +24,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.RecyclerView
@@ -30,6 +35,7 @@ import com.example.data.YouTubeRepository
 import com.example.model.CardType
 import com.example.model.HomeCardItem
 import com.example.model.WeatherData
+import com.example.tv.DefaultLauncherHelper
 import com.example.tv.TvInputHelper
 import com.example.ui.AppDrawerDialogs
 import com.example.ui.HomeCardAdapter
@@ -37,6 +43,7 @@ import com.example.ui.SettingsDialogs
 import com.example.ui.SmoothTvLayoutManager
 import com.example.ui.YouTubeVideoAdapter
 import com.example.util.TvImageLoader
+import com.example.util.WebViewPrewarmer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var ivBackground: ImageView
     private lateinit var tvHomeHeading: TextView
     private lateinit var tvStatusBanner: TextView
+    private lateinit var btnSearch: ImageButton
     private lateinit var ivNetworkIcon: ImageView
     private lateinit var weatherContainer: LinearLayout
     private lateinit var ivWeatherIcon: ImageView
@@ -67,6 +75,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var youtubeRowContainer: LinearLayout
     private lateinit var tvYoutubeHeader: TextView
     private lateinit var tvYoutubeSourceBadge: TextView
+    private lateinit var btnRefreshYoutube: Button
     private lateinit var tvYoutubeStatus: TextView
     private lateinit var rvYoutubeVideos: RecyclerView
     private lateinit var tvBottomHint: TextView
@@ -82,12 +91,41 @@ class MainActivity : AppCompatActivity() {
 
     private val handler = Handler(Looper.getMainLooper())
     private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val dateFormat = SimpleDateFormat("d MMMM EEEE", Locale("tr"))
+    private val dateFormat = SimpleDateFormat("d MMMM EEEE", Locale.forLanguageTag("tr"))
 
     private var currentBackgroundBitmap: Bitmap? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var isScreensaverActive = false
     private var lastFocusedCardType: CardType? = null
+    private var wizardPromptedThisSession = false
+    private var activeSearchDialog: Dialog? = null
+    private var activeSearchInput: EditText? = null
+
+    private val roleHomeLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            if (DefaultLauncherHelper.isDefaultHomeLauncher(this)) {
+                showStatusBanner(getString(R.string.launcher_wizard_already_default))
+            } else {
+                DefaultLauncherHelper.openSystemHomeSettings(this)
+            }
+        }
+
+    private val voiceSearchLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.trim()
+            if (!spoken.isNullOrEmpty()) {
+                val input = activeSearchInput
+                if (activeSearchDialog?.isShowing == true && input != null) {
+                    input.setText(spoken)
+                    input.setSelection(spoken.length)
+                } else {
+                    openSearchDialog(spoken)
+                }
+            }
+        }
 
     private val clockRunnable = object : Runnable {
         override fun run() {
@@ -140,6 +178,18 @@ class MainActivity : AppCompatActivity() {
             rvMainCards.getChildAt(0)?.requestFocus()
         }
 
+        // Pre-warm TGTV TLS connection & Chromium engine after initial layout settles
+        handler.postDelayed({
+            if (!isFinishing) {
+                WebViewPrewarmer.prewarmAsync(this, LauncherPrefs.TGDIZIFILM_URL, lifecycleScope)
+            }
+        }, 2500L)
+
+        // Check persistent default HOME launcher status cleanly after startup
+        handler.postDelayed({
+            checkAndPromptDefaultLauncher()
+        }, 900L)
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (isScreensaverActive) {
@@ -150,6 +200,16 @@ class MainActivity : AppCompatActivity() {
                 rvMainCards.post { rvMainCards.getChildAt(0)?.requestFocus() }
             }
         })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (isScreensaverActive) {
+            dismissScreensaver()
+        }
+        rvMainCards.smoothScrollToPosition(0)
+        rvMainCards.post { rvMainCards.getChildAt(0)?.requestFocus() }
     }
 
     override fun onResume() {
@@ -182,6 +242,7 @@ class MainActivity : AppCompatActivity() {
         ivBackground = findViewById(R.id.ivBackground)
         tvHomeHeading = findViewById(R.id.tvHomeHeading)
         tvStatusBanner = findViewById(R.id.tvStatusBanner)
+        btnSearch = findViewById(R.id.btnSearch)
         ivNetworkIcon = findViewById(R.id.ivNetworkIcon)
         weatherContainer = findViewById(R.id.weatherContainer)
         ivWeatherIcon = findViewById(R.id.ivWeatherIcon)
@@ -193,6 +254,7 @@ class MainActivity : AppCompatActivity() {
         youtubeRowContainer = findViewById(R.id.youtubeRowContainer)
         tvYoutubeHeader = findViewById(R.id.tvYoutubeHeader)
         tvYoutubeSourceBadge = findViewById(R.id.tvYoutubeSourceBadge)
+        btnRefreshYoutube = findViewById(R.id.btnRefreshYoutube)
         tvYoutubeStatus = findViewById(R.id.tvYoutubeStatus)
         rvYoutubeVideos = findViewById(R.id.rvYoutubeVideos)
         tvBottomHint = findViewById(R.id.tvBottomHint)
@@ -203,8 +265,10 @@ class MainActivity : AppCompatActivity() {
         tvSaverDate = findViewById(R.id.tvSaverDate)
         tvSaverWeather = findViewById(R.id.tvSaverWeather)
 
+        btnSearch.setOnClickListener { openSearchDialog() }
         btnSettings.setOnClickListener { settingsDialogs.showMainSettings() }
         weatherContainer.setOnClickListener { settingsDialogs.showCityDialog() }
+        btnRefreshYoutube.setOnClickListener { loadYouTubeVideos(force = true) }
         screensaverOverlay.setOnClickListener { dismissScreensaver() }
     }
 
@@ -225,7 +289,7 @@ class MainActivity : AppCompatActivity() {
             scope = lifecycleScope,
             onVideoClick = { video ->
                 prefs.saveLastWatched(video.title, "YT_VIDEO", video.videoId)
-                if (!TvInputHelper.launchYouTubeVideo(this, video.videoId)) {
+                if (!TvInputHelper.launchYouTubeVideo(this, video.videoId, prefs)) {
                     Toast.makeText(this, R.string.error_no_youtube_app, Toast.LENGTH_SHORT).show()
                 }
             },
@@ -241,6 +305,7 @@ class MainActivity : AppCompatActivity() {
             context = this,
             prefs = prefs,
             weatherRepo = weatherRepo,
+            youtubeRepo = youtubeRepo,
             wallpaperRepo = wallpaperRepo,
             scope = lifecycleScope,
             onStateChanged = {
@@ -256,8 +321,77 @@ class MainActivity : AppCompatActivity() {
                 }
             },
             onClearCacheRequested = { performOneTapCacheClear() },
-            onStartScreensaverNow = { showScreensaver() }
+            onStartScreensaverNow = { showScreensaver() },
+            onShowDefaultLauncherWizard = { showDefaultLauncherWizardDialog() },
+            onOpenSearchRequested = { openSearchDialog() }
         )
+    }
+
+    private fun checkAndPromptDefaultLauncher() {
+        if (isFinishing || wizardPromptedThisSession) return
+        if (prefs.dismissLauncherWizard) return
+        if (!DefaultLauncherHelper.isDefaultHomeLauncher(this)) {
+            wizardPromptedThisSession = true
+            showDefaultLauncherWizardDialog()
+        }
+    }
+
+    private fun showDefaultLauncherWizardDialog() {
+        if (DefaultLauncherHelper.isDefaultHomeLauncher(this)) {
+            Toast.makeText(this, R.string.launcher_wizard_already_default, Toast.LENGTH_SHORT).show()
+            return
+        }
+        AppDrawerDialogs.showDefaultLauncherWizard(
+            context = this,
+            prefs = prefs,
+            onRequestRoleHome = {
+                val roleIntent = DefaultLauncherHelper.buildRequestHomeRoleIntent(this)
+                if (roleIntent != null) {
+                    runCatching {
+                        roleHomeLauncher.launch(roleIntent)
+                    }.onFailure {
+                        DefaultLauncherHelper.openSystemHomeSettings(this)
+                    }
+                } else {
+                    DefaultLauncherHelper.openSystemHomeSettings(this)
+                }
+            },
+            onOpenSystemHome = {
+                if (!DefaultLauncherHelper.openSystemHomeSettings(this)) {
+                    Toast.makeText(this, "Ana ekran ayarları açılamadı", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+    }
+
+    private fun openSearchDialog(initialQuery: String = "") {
+        if (activeSearchDialog?.isShowing == true) return
+        val dialog = AppDrawerDialogs.showSearchDialog(
+            context = this,
+            prefs = prefs,
+            initialQuery = initialQuery,
+            onVoiceSearchRequested = { editText ->
+                activeSearchInput = editText
+                launchVoiceRecognition()
+            }
+        )
+        activeSearchDialog = dialog
+        activeSearchInput = dialog.findViewById(R.id.etSearchQuery)
+    }
+
+    private fun launchVoiceRecognition() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "tr-TR")
+            putExtra(RecognizerIntent.EXTRA_PROMPT, getString(R.string.search_apps_title))
+        }
+        val launched = runCatching {
+            voiceSearchLauncher.launch(intent)
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            Toast.makeText(this, R.string.search_no_voice_service, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun rebuildMainCards() {
@@ -281,13 +415,21 @@ class MainActivity : AppCompatActivity() {
             badge = "UYDU",
             iconRes = R.drawable.ic_live_tv
         )
+        coreMap["tv_series"] = HomeCardItem(
+            id = "tv_series",
+            type = CardType.TV_SERIES,
+            title = getString(R.string.card_tv_series),
+            subtitle = getString(R.string.card_tv_series_sub),
+            badge = "DİZİ",
+            iconRes = R.drawable.ic_tv_series_category
+        )
         coreMap["tgdizifilm"] = HomeCardItem(
             id = "tgdizifilm",
             type = CardType.TGDIZIFILM,
             title = getString(R.string.card_tgdizifilm),
             subtitle = getString(R.string.card_tgdizifilm_sub),
-            badge = "WEB",
-            iconRes = R.drawable.ic_movie_reel
+            badge = "TGTV",
+            iconRes = R.drawable.logo_tgtv
         )
 
         if (prefs.lastWatchedLabel.isNotBlank() && prefs.lastWatchedPayload.isNotBlank()) {
@@ -340,6 +482,9 @@ class MainActivity : AppCompatActivity() {
         var pinnedInserted = false
         for (id in orderIds) {
             coreMap.remove(id)?.let { ordered.add(it) }
+            if (id == "television" && !orderIds.contains("tv_series")) {
+                coreMap.remove("tv_series")?.let { ordered.add(it) }
+            }
             if (id == "tgdizifilm" && !pinnedInserted) {
                 ordered.addAll(pinnedCards)
                 pinnedInserted = true
@@ -358,8 +503,8 @@ class MainActivity : AppCompatActivity() {
     private fun handleCardClick(item: HomeCardItem) {
         when (item.type) {
             CardType.YOUTUBE -> {
-                if (!TvInputHelper.launchYouTubeApp(this)) {
-                    Toast.makeText(this, R.string.error_no_youtube_app, Toast.LENGTH_SHORT).show()
+                if (!TvInputHelper.launchYouTubeApp(this, prefs)) {
+                    Toast.makeText(this, R.string.error_no_youtube_app, Toast.LENGTH_LONG).show()
                 }
             }
             CardType.TELEVISION -> {
@@ -371,8 +516,11 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            CardType.TV_SERIES -> {
+                AppDrawerDialogs.showSeriesChannelsDialog(this, prefs, lifecycleScope)
+            }
             CardType.TGDIZIFILM -> {
-                prefs.saveLastWatched("TG Dizi Film", "URI", LauncherPrefs.TGDIZIFILM_URL)
+                prefs.saveLastWatched("TG Dizi Film", "WEBVIEW", "TG Dizi Film|${LauncherPrefs.TGDIZIFILM_URL}")
                 val intent = Intent(this, WebViewActivity::class.java).apply {
                     putExtra(WebViewActivity.EXTRA_URL, LauncherPrefs.TGDIZIFILM_URL)
                 }
@@ -610,6 +758,10 @@ class MainActivity : AppCompatActivity() {
         resetIdleTimer()
 
         if (event.action == KeyEvent.ACTION_DOWN) {
+            if (event.keyCode == KeyEvent.KEYCODE_SEARCH) {
+                openSearchDialog()
+                return true
+            }
             if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_SETTINGS) {
                 settingsDialogs.showQuickMenu()
                 return true

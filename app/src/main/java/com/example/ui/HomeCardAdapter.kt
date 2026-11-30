@@ -6,8 +6,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.example.R
+import com.example.model.CardType
 import com.example.model.HomeCardItem
 
 class HomeCardAdapter(
@@ -21,17 +23,40 @@ class HomeCardAdapter(
         private set
 
     fun submitItems(newItems: List<HomeCardItem>, largeText: Boolean) {
-        val sameOrder = items.size == newItems.size &&
+        val textChanged = isLargeText != largeText
+        val sameVisual = !textChanged &&
+            items.size == newItems.size &&
             items.indices.all { i ->
                 items[i].id == newItems[i].id &&
                     items[i].title == newItems[i].title &&
-                    items[i].subtitle == newItems[i].subtitle
+                    items[i].subtitle == newItems[i].subtitle &&
+                    items[i].badge == newItems[i].badge
             }
-        if (sameOrder && isLargeText == largeText) return
+        if (sameVisual) return
+
+        val oldItems = items.toList()
+        isLargeText = largeText
         items.clear()
         items.addAll(newItems)
-        isLargeText = largeText
-        notifyDataSetChanged()
+
+        if (textChanged || oldItems.isEmpty()) {
+            notifyDataSetChanged()
+            return
+        }
+
+        val diffResult = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = oldItems.size
+            override fun getNewListSize(): Int = newItems.size
+            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                return oldItems[oldItemPosition].id == newItems[newItemPosition].id
+            }
+            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                val o = oldItems[oldItemPosition]
+                val n = newItems[newItemPosition]
+                return o.id == n.id && o.title == n.title && o.subtitle == n.subtitle && o.badge == n.badge
+            }
+        })
+        diffResult.dispatchUpdatesTo(this)
     }
 
     fun setLargeText(largeText: Boolean) {
@@ -62,20 +87,29 @@ class HomeCardAdapter(
 
         fun bind(item: HomeCardItem, position: Int) {
             val density = itemView.resources.displayMetrics.density
-            val widthDp = if (isLargeText) 226 else 186
-            val heightDp = if (isLargeText) 142 else 116
+            val widthDp = if (isLargeText) 228 else 188
+            val heightDp = if (isLargeText) 144 else 118
             val lp = cardRoot.layoutParams as ViewGroup.MarginLayoutParams
-            lp.width = (widthDp * density).toInt()
-            lp.height = (heightDp * density).toInt()
-            cardRoot.layoutParams = lp
+            if (lp.width != (widthDp * density).toInt() || lp.height != (heightDp * density).toInt()) {
+                lp.width = (widthDp * density).toInt()
+                lp.height = (heightDp * density).toInt()
+                cardRoot.layoutParams = lp
+            }
 
             tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isLargeText) 21f else 17f)
             tvSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isLargeText) 15f else 12f)
 
-            val iconSize = ((if (isLargeText) 42 else 36) * density).toInt()
-            ivIcon.layoutParams = ivIcon.layoutParams.apply {
-                width = iconSize
-                height = iconSize
+            val baseIconDp = if (item.type == CardType.TGDIZIFILM) {
+                if (isLargeText) 54 else 46
+            } else {
+                if (isLargeText) 42 else 36
+            }
+            val iconSize = (baseIconDp * density).toInt()
+            if (ivIcon.layoutParams.width != iconSize || ivIcon.layoutParams.height != iconSize) {
+                ivIcon.layoutParams = ivIcon.layoutParams.apply {
+                    width = iconSize
+                    height = iconSize
+                }
             }
 
             tvTitle.text = item.title

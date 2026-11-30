@@ -42,6 +42,15 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
+            <ImageView
+                android:id="@+id/ivBrandLogo"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="10dp"
+                android:contentDescription="@string/cd_app_logo"
+                android:scaleType="fitCenter"
+                android:src="@drawable/app_icon_fg" />
+
             <TextView
                 android:id="@+id/tvHomeHeading"
                 android:layout_width="wrap_content"
@@ -72,7 +81,7 @@
                 android:layout_height="1dp"
                 android:layout_weight="1" />
 
-            <!-- Top-Right Order: Network Icon -> Weather -> Clock -> Settings Gear -->
+            <!-- Top-Right Order: Search -> Network Icon -> Weather -> Clock -> Settings Gear -->
             <LinearLayout
                 android:id="@+id/topRightControls"
                 android:layout_width="wrap_content"
@@ -80,6 +89,20 @@
                 android:clipChildren="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/btnSearch"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:layout_marginEnd="12dp"
+                    android:background="@drawable/bg_top_pill"
+                    android:contentDescription="@string/cd_search_apps"
+                    android:focusable="true"
+                    android:nextFocusDown="@+id/rvMainCards"
+                    android:nextFocusRight="@+id/weatherContainer"
+                    android:padding="12dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_search" />
 
                 <ImageView
                     android:id="@+id/ivNetworkIcon"
@@ -99,6 +122,7 @@
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:nextFocusDown="@+id/rvMainCards"
+                    android:nextFocusLeft="@+id/btnSearch"
                     android:nextFocusRight="@+id/btnSettings"
                     android:orientation="horizontal"
                     android:paddingStart="14dp"
@@ -154,11 +178,11 @@
             android:id="@+id/rvMainCards"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="42dp"
+            android:layout_marginTop="38dp"
             android:clipChildren="false"
             android:clipToPadding="false"
             android:descendantFocusability="afterDescendants"
-            android:nextFocusUp="@+id/btnSettings"
+            android:nextFocusUp="@+id/btnSearch"
             android:overScrollMode="never" />
 
         <!-- Contextual YouTube Latest Videos Strip (shown when YouTube card is focused) -->
@@ -166,7 +190,7 @@
             android:id="@+id/youtubeRowContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="28dp"
+            android:layout_marginTop="24dp"
             android:clipChildren="false"
             android:clipToPadding="false"
             android:orientation="vertical"
@@ -194,6 +218,28 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="12dp"
                     android:textColor="@color/tv_text_secondary"
+                    android:textSize="13sp" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <Button
+                    android:id="@+id/btnRefreshYoutube"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:background="@drawable/bg_top_pill"
+                    android:focusable="true"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
+                    android:nextFocusDown="@+id/rvYoutubeVideos"
+                    android:nextFocusUp="@+id/rvMainCards"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:text="@string/youtube_refresh_btn"
+                    android:textAllCaps="false"
+                    android:textColor="@color/tv_text_primary"
                     android:textSize="13sp" />
             </LinearLayout>
 
@@ -276,7 +322,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:textColor="#FFFBBF24"
+                android:textColor="#FF38BDF8"
                 android:textSize="18sp" />
 
             <TextView

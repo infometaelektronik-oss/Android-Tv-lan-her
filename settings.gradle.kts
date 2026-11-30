@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "SadeTV"
+rootProject.name = "VectorTVLauncher"
 
 include(":app")
