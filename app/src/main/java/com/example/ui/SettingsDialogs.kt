@@ -66,6 +66,15 @@ class SettingsDialogs(
                 onClick = { onShowDefaultLauncherWizard() }
             ),
             DialogRowItem(
+                title = context.getString(R.string.settings_auto_boot),
+                desc = context.getString(R.string.settings_auto_boot_desc),
+                value = if (prefs.autoLaunchOnBoot) "Açık" else "Kapalı",
+                onClick = {
+                    prefs.autoLaunchOnBoot = !prefs.autoLaunchOnBoot
+                    onStateChanged()
+                }
+            ),
+            DialogRowItem(
                 title = context.getString(R.string.settings_large_text),
                 desc = context.getString(R.string.settings_large_text_desc),
                 value = if (prefs.largeTextMode) "Açık" else "Kapalı",
@@ -111,7 +120,7 @@ class SettingsDialogs(
             ),
             DialogRowItem(
                 title = context.getString(R.string.settings_wallpaper),
-                desc = "Manzara galerisinden 1080p arka plan seç",
+                desc = "Manzara galerisinden 720p düşük RAM arka plan seç",
                 value = "Aç",
                 onClick = { showWallpaperPicker() }
             ),
@@ -441,7 +450,7 @@ class SettingsDialogs(
 
         tvTitle.text = context.getString(R.string.settings_wallpaper)
         tvSub.visibility = View.VISIBLE
-        tvSub.text = "Fotoğraf önizlemeleri yükleniyor… Seçilen görsel 1080p sıkıştırılıp kaydedilir."
+        tvSub.text = "Fotoğraf önizlemeleri yükleniyor… Seçilen görsel 720p düşük RAM modunda kaydedilir."
         btnClose.setOnClickListener { dialog.dismiss() }
 
         rv.layoutManager = GridLayoutManager(context, 3)
@@ -458,7 +467,7 @@ class SettingsDialogs(
                 )
             ) + remote
 
-            tvSub.text = "Bir manzara seçin (1080p olarak kaydedilir)"
+            tvSub.text = "Bir manzara seçin (720p düşük RAM olarak kaydedilir)"
             rv.adapter = object : RecyclerView.Adapter<WallpaperHolder>() {
                 override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): WallpaperHolder {
                     val v = LayoutInflater.from(parent.context)
@@ -472,13 +481,21 @@ class SettingsDialogs(
                     val item = all[position]
                     holder.tvTitle.text = "${item.title} (${item.sourceLabel})"
                     if (item.id == "default_bundled") {
-                        holder.ivThumb.setImageResource(R.drawable.img_default_landscape)
+                        holder.ivThumb.tag = "default_bundled"
+                        scope.launch {
+                            val bmp = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                TvImageLoader.decodeSampledResource(context, R.drawable.img_default_landscape, 240, 135)
+                            }
+                            if (bmp != null && holder.ivThumb.tag == "default_bundled") {
+                                holder.ivThumb.setImageBitmap(bmp)
+                            }
+                        }
                     } else {
                         TvImageLoader.loadInto(
                             imageView = holder.ivThumb,
                             url = item.thumbUrl,
-                            targetWidth = 320,
-                            targetHeight = 180,
+                            targetWidth = 240,
+                            targetHeight = 135,
                             scope = scope
                         )
                     }
@@ -489,7 +506,7 @@ class SettingsDialogs(
                             Toast.makeText(context, "Varsayılan arka plan seçildi", Toast.LENGTH_SHORT).show()
                             dialog.dismiss()
                         } else {
-                            tvSub.text = "İndiriliyor ve 1080p sıkıştırılıyor…"
+                            tvSub.text = "İndiriliyor ve 720p sıkıştırılıyor…"
                             scope.launch {
                                 val savedPath = TvImageLoader.downloadAndSave1080pWallpaper(context, item.fullUrl)
                                 if (savedPath != null) {

@@ -16,6 +16,10 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_DISMISS_LAUNCHER_WIZARD, false)
         set(value) = prefs.edit().putBoolean(KEY_DISMISS_LAUNCHER_WIZARD, value).apply()
 
+    var autoLaunchOnBoot: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_BOOT, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_BOOT, value).apply()
+
     var cityModeAuto: Boolean
         get() = prefs.getBoolean(KEY_CITY_AUTO, true)
         set(value) = prefs.edit().putBoolean(KEY_CITY_AUTO, value).apply()
@@ -166,6 +170,7 @@ class LauncherPrefs(context: Context) {
 
         private const val KEY_LARGE_TEXT = "large_text_mode"
         private const val KEY_DISMISS_LAUNCHER_WIZARD = "dismiss_launcher_wizard"
+        private const val KEY_AUTO_BOOT = "auto_launch_on_boot"
         private const val KEY_CITY_AUTO = "city_auto"
         private const val KEY_CITY_NAME = "city_name"
         private const val KEY_CITY_LAT = "city_lat"

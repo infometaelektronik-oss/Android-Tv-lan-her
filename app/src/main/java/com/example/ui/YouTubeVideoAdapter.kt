@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.example.R
 import com.example.model.YouTubeVideoItem
@@ -23,10 +24,40 @@ class YouTubeVideoAdapter(
         private set
 
     fun submitVideos(videos: List<YouTubeVideoItem>, largeText: Boolean) {
+        val textChanged = isLargeText != largeText
+        val sameVisual = !textChanged &&
+            items.size == videos.size &&
+            items.indices.all { i ->
+                items[i].videoId == videos[i].videoId &&
+                    items[i].title == videos[i].title &&
+                    items[i].thumbnailUrl == videos[i].thumbnailUrl
+            }
+        if (sameVisual) return
+
+        val oldItems = items.toList()
+        isLargeText = largeText
         items.clear()
         items.addAll(videos)
-        isLargeText = largeText
-        notifyDataSetChanged()
+
+        if (textChanged || oldItems.isEmpty()) {
+            notifyDataSetChanged()
+            return
+        }
+
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = oldItems.size
+            override fun getNewListSize(): Int = videos.size
+            override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                return oldItems[oldItemPosition].videoId == videos[newItemPosition].videoId
+            }
+
+            override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean {
+                val o = oldItems[oldItemPosition]
+                val n = videos[newItemPosition]
+                return o.videoId == n.videoId && o.title == n.title && o.thumbnailUrl == n.thumbnailUrl
+            }
+        })
+        diff.dispatchUpdatesTo(this)
     }
 
     fun setLargeText(largeText: Boolean) {
@@ -48,6 +79,11 @@ class YouTubeVideoAdapter(
         holder.bind(items[position])
     }
 
+    override fun onViewRecycled(holder: VideoViewHolder) {
+        holder.clearThumbnail()
+        super.onViewRecycled(holder)
+    }
+
     inner class VideoViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val root: View = itemView.findViewById(R.id.videoCardRoot)
         private val ivThumb: ImageView = itemView.findViewById(R.id.ivVideoThumb)
@@ -59,11 +95,15 @@ class YouTubeVideoAdapter(
             val cardWidthPx = ((if (isLargeText) 248 else 212) * density).toInt()
             val thumbHeightPx = ((if (isLargeText) 128 else 110) * density).toInt()
 
-            root.layoutParams = (root.layoutParams as ViewGroup.MarginLayoutParams).apply {
-                width = cardWidthPx
+            val rootLp = root.layoutParams as ViewGroup.MarginLayoutParams
+            if (rootLp.width != cardWidthPx) {
+                rootLp.width = cardWidthPx
+                root.layoutParams = rootLp
             }
-            ivThumb.layoutParams = ivThumb.layoutParams.apply {
-                height = thumbHeightPx
+            if (ivThumb.layoutParams.height != thumbHeightPx) {
+                ivThumb.layoutParams = ivThumb.layoutParams.apply {
+                    height = thumbHeightPx
+                }
             }
 
             tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isLargeText) 16f else 13f)
@@ -75,16 +115,29 @@ class YouTubeVideoAdapter(
             TvImageLoader.loadInto(
                 imageView = ivThumb,
                 url = video.thumbnailUrl,
-                targetWidth = 320,
-                targetHeight = 180,
+                targetWidth = 240,
+                targetHeight = 135,
                 scope = scope
             )
+
+            val scale = if (root.isFocused) 1.04f else 1.0f
+            root.scaleX = scale
+            root.scaleY = scale
 
             root.setOnClickListener { onVideoClick(video) }
             root.setOnLongClickListener {
                 onVideoLongClick()
                 true
             }
+            root.setOnFocusChangeListener { v, hasFocus ->
+                val target = if (hasFocus) 1.04f else 1.0f
+                v.animate().scaleX(target).scaleY(target).setDuration(120L).start()
+            }
+        }
+
+        fun clearThumbnail() {
+            ivThumb.tag = null
+            ivThumb.setImageDrawable(null)
         }
     }
 }

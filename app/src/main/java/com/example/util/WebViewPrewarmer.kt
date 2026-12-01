@@ -1,10 +1,6 @@
 package com.example.util
 
 import android.content.Context
-import android.os.Build
-import android.os.Looper
-import android.webkit.WebSettings
-import android.webkit.WebViewDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -15,11 +11,11 @@ object WebViewPrewarmer {
     @Volatile
     private var prewarmed = false
 
-    fun prewarmAsync(context: Context, url: String, scope: CoroutineScope) {
+    fun prewarmAsync(@Suppress("UNUSED_PARAMETER") context: Context, url: String, scope: CoroutineScope) {
         if (prewarmed) return
         prewarmed = true
 
-        // 1. Warm DNS, TCP, and TLS connection pool in background I/O thread
+        // Warm DNS, TCP, and TLS connection pool only (zero Chromium RAM in launcher process)
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val req = Request.Builder()
@@ -29,19 +25,6 @@ object WebViewPrewarmer {
                     .build()
                 TvImageLoader.httpClient.newCall(req).execute().close()
             }
-        }
-
-        // 2. Warm WebView Chromium factory cleanly on main idle queue (zero lingering WebView instance)
-        val appContext = context.applicationContext
-        Looper.myQueue().addIdleHandler {
-            runCatching {
-                WebSettings.getDefaultUserAgent(appContext)
-                WebViewDatabase.getInstance(appContext)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    android.webkit.WebView.getCurrentWebViewPackage()
-                }
-            }
-            false
         }
     }
 

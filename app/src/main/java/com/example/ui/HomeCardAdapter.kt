@@ -99,10 +99,9 @@ class HomeCardAdapter(
             tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isLargeText) 21f else 17f)
             tvSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isLargeText) 15f else 12f)
 
-            val baseIconDp = if (item.type == CardType.TGDIZIFILM) {
-                if (isLargeText) 54 else 46
-            } else {
-                if (isLargeText) 42 else 36
+            val baseIconDp = when (item.type) {
+                CardType.TGDIZIFILM, CardType.TV_SERIES -> if (isLargeText) 52 else 44
+                else -> if (isLargeText) 42 else 36
             }
             val iconSize = (baseIconDp * density).toInt()
             if (ivIcon.layoutParams.width != iconSize || ivIcon.layoutParams.height != iconSize) {
@@ -130,12 +129,22 @@ class HomeCardAdapter(
                 ivIcon.setImageResource(R.drawable.ic_apps_grid)
             }
 
+            val initialScale = if (cardRoot.isFocused) 1.06f else 1.0f
+            cardRoot.scaleX = initialScale
+            cardRoot.scaleY = initialScale
+
             cardRoot.setOnClickListener { onClick(item) }
             cardRoot.setOnLongClickListener {
                 onLongClick(item)
                 true
             }
-            cardRoot.setOnFocusChangeListener { _, hasFocus ->
+            cardRoot.setOnFocusChangeListener { v, hasFocus ->
+                val targetScale = if (hasFocus) 1.06f else 1.0f
+                v.animate()
+                    .scaleX(targetScale)
+                    .scaleY(targetScale)
+                    .setDuration(130L)
+                    .start()
                 if (hasFocus) {
                     onFocused(item, bindingAdapterPosition.takeIf { it != RecyclerView.NO_POSITION } ?: position)
                 }

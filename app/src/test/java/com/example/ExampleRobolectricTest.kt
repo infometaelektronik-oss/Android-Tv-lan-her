@@ -2,12 +2,14 @@ package com.example
 
 import android.content.Context
 import android.view.View
+import android.widget.Button
 import android.widget.ImageButton
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.LauncherPrefs
 import com.example.data.SeriesChannelsCatalog
 import com.example.tv.DefaultLauncherHelper
+import com.example.util.TvImageLoader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -55,10 +57,13 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `launcher prefs stores v2 defaults and channel mappings`() {
+  fun `launcher prefs stores v2 defaults auto boot and channel mappings`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val prefs = LauncherPrefs(context)
     assertFalse(prefs.dismissLauncherWizard)
+    assertTrue(prefs.autoLaunchOnBoot)
+    prefs.autoLaunchOnBoot = false
+    assertFalse(prefs.autoLaunchOnBoot)
     assertTrue(prefs.youtubeChannelIds.contains("@trthaber"))
     prefs.saveResolvedChannelId("@trthaber", "UCtest123")
     assertEquals("UCtest123", prefs.getResolvedChannelId("@TRTHABER"))
@@ -79,17 +84,25 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `main activity launches and binds recycler views and search`() {
+  fun `main activity launches and binds hero spotlight default home badge and trim memory`() {
     val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
     val activity = controller.get()
     val rvMain = activity.findViewById<RecyclerView>(R.id.rvMainCards)
+    val hero = activity.findViewById<View>(R.id.heroSpotlight)
+    val defaultBadge = activity.findViewById<Button>(R.id.btnDefaultHomeBadge)
     val clock = activity.findViewById<View>(R.id.tvClock)
     val gear = activity.findViewById<View>(R.id.btnSettings)
     val search = activity.findViewById<ImageButton>(R.id.btnSearch)
     assertNotNull(rvMain)
+    assertNotNull(hero)
+    assertNotNull(defaultBadge)
     assertNotNull(clock)
     assertNotNull(gear)
     assertNotNull(search)
     assertTrue((rvMain.adapter?.itemCount ?: 0) >= 5)
+
+    // Verify trimMemory and ComponentCallbacks2 hook execute cleanly without exceptions
+    TvImageLoader.trimMemory()
+    activity.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
   }
 }

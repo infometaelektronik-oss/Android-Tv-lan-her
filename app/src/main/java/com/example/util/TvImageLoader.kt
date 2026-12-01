@@ -26,10 +26,10 @@ object TvImageLoader {
             .build()
     }
 
-    // Cap in-memory cache conservatively (~10 MB max) for 1 GB RAM Android TVs
+    // Strict 4 MB in-memory LRU cap for 1 GB RAM Android TVs (~25-40 MB total app footprint)
     private val cacheMaxKb: Int = minOf(
-        10 * 1024,
-        (Runtime.getRuntime().maxMemory() / 1024L / 10L).toInt().coerceAtLeast(4 * 1024)
+        4 * 1024,
+        (Runtime.getRuntime().maxMemory() / 1024L / 16L).toInt().coerceAtLeast(2 * 1024)
     )
 
     private val memoryCache = object : LruCache<String, Bitmap>(cacheMaxKb) {
@@ -85,7 +85,7 @@ object TvImageLoader {
             } else {
                 val request = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "SadeTVLauncher/1.0 (Android TV)")
+                    .header("User-Agent", "VectorTVLauncher/2.0 (Android TV)")
                     .build()
                 httpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return null
@@ -137,23 +137,35 @@ object TvImageLoader {
         return BitmapFactory.decodeFile(path, options)
     }
 
+    fun decodeSampledResource(context: Context, resId: Int, reqWidth: Int, reqHeight: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeResource(context.resources, resId, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = calculateInSampleSize(bounds, reqWidth, reqHeight)
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeResource(context.resources, resId, options)
+    }
+
     suspend fun downloadAndSave1080pWallpaper(context: Context, url: String): String? {
         return withContext(Dispatchers.IO) {
             try {
                 val request = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "SadeTVLauncher/1.0 (Android TV)")
+                    .header("User-Agent", "VectorTVLauncher/2.0 (Android TV)")
                     .build()
                 val bytes = httpClient.newCall(request).execute().use { resp ->
                     if (!resp.isSuccessful) return@withContext null
                     resp.body?.bytes() ?: return@withContext null
                 }
 
-                val decoded = decodeSampledBitmap(bytes, 1920, 1080, useRgb565 = true)
+                val decoded = decodeSampledBitmap(bytes, 1280, 720, useRgb565 = true)
                     ?: return@withContext null
 
-                val finalBitmap = if (decoded.width > 1920 || decoded.height > 1080) {
-                    val ratio = minOf(1920f / decoded.width, 1080f / decoded.height)
+                val finalBitmap = if (decoded.width > 1280 || decoded.height > 720) {
+                    val ratio = minOf(1280f / decoded.width, 720f / decoded.height)
                     val w = (decoded.width * ratio).toInt().coerceAtLeast(1)
                     val h = (decoded.height * ratio).toInt().coerceAtLeast(1)
                     val scaled = Bitmap.createScaledBitmap(decoded, w, h, true)
@@ -165,7 +177,7 @@ object TvImageLoader {
 
                 val outFile = File(context.filesDir, "custom_wallpaper.jpg")
                 FileOutputStream(outFile).use { fos ->
-                    finalBitmap.compress(Bitmap.CompressFormat.JPEG, 84, fos)
+                    finalBitmap.compress(Bitmap.CompressFormat.JPEG, 82, fos)
                 }
                 finalBitmap.recycle()
                 outFile.absolutePath
@@ -173,6 +185,10 @@ object TvImageLoader {
                 null
             }
         }
+    }
+
+    fun trimMemory() {
+        memoryCache.evictAll()
     }
 
     fun clearAllCaches(context: Context): Long {
@@ -217,7 +233,7 @@ object TvImageLoader {
 
     private fun trimDiskCacheIfNeeded(dir: File) {
         val files = dir.listFiles() ?: return
-        val maxBytes = 12L * 1024L * 1024L
+        val maxBytes = 6L * 1024L * 1024L
         var total = files.sumOf { it.length() }
         if (total <= maxBytes) return
         files.sortedBy { it.lastModified() }.forEach { f ->

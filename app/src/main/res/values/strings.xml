@@ -47,6 +47,11 @@
     <string name="settings_phone_setup">Telefondan Uzaktan Kurulum</string>
     <string name="settings_screensaver">Boşta Saat Ekranı</string>
     <string name="settings_set_home">Varsayılan Başlatıcı Yap (Kalıcı)</string>
+    <string name="settings_auto_boot">TV Açılışında Otomatik Başlat</string>
+    <string name="settings_auto_boot_desc">Televizyon açıldığında Vector TV Launcher\'ı doğrudan öne getirir</string>
+    <string name="hero_action_open">Açmak için OK</string>
+    <string name="hero_action_menu">Uzun basış: Hızlı Menü</string>
+    <string name="top_set_default_pill">Ana Ekran Yap</string>
     <string name="quick_menu_title">Hızlı Ayarlar</string>
     <string name="quick_sound">Ses Ayarları</string>
     <string name="quick_display">Ekran ve Görüntü Ayarları</string>

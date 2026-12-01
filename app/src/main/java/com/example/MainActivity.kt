@@ -62,6 +62,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var ivBackground: ImageView
     private lateinit var tvHomeHeading: TextView
+    private lateinit var btnDefaultHomeBadge: Button
     private lateinit var tvStatusBanner: TextView
     private lateinit var btnSearch: ImageButton
     private lateinit var ivNetworkIcon: ImageView
@@ -70,6 +71,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvWeatherTemp: TextView
     private lateinit var tvClock: TextView
     private lateinit var btnSettings: ImageButton
+
+    private lateinit var heroSpotlight: LinearLayout
+    private lateinit var tvHeroBadge: TextView
+    private lateinit var tvHeroActionHint: TextView
+    private lateinit var tvHeroTitle: TextView
+    private lateinit var tvHeroSubtitle: TextView
+    private lateinit var ivHeroPreview: ImageView
 
     private lateinit var rvMainCards: RecyclerView
     private lateinit var youtubeRowContainer: LinearLayout
@@ -103,6 +111,7 @@ class MainActivity : AppCompatActivity() {
 
     private val roleHomeLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            updateDefaultHomeBadge()
             if (DefaultLauncherHelper.isDefaultHomeLauncher(this)) {
                 showStatusBanner(getString(R.string.launcher_wizard_already_default))
             } else {
@@ -215,6 +224,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         updateClockText()
+        updateDefaultHomeBadge()
         handler.removeCallbacks(clockRunnable)
         handler.post(clockRunnable)
         resetIdleTimer()
@@ -229,6 +239,13 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(burnInShiftRunnable)
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            TvImageLoader.trimMemory()
+        }
+    }
+
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         unregisterNetworkState()
@@ -241,6 +258,7 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         ivBackground = findViewById(R.id.ivBackground)
         tvHomeHeading = findViewById(R.id.tvHomeHeading)
+        btnDefaultHomeBadge = findViewById(R.id.btnDefaultHomeBadge)
         tvStatusBanner = findViewById(R.id.tvStatusBanner)
         btnSearch = findViewById(R.id.btnSearch)
         ivNetworkIcon = findViewById(R.id.ivNetworkIcon)
@@ -249,6 +267,13 @@ class MainActivity : AppCompatActivity() {
         tvWeatherTemp = findViewById(R.id.tvWeatherTemp)
         tvClock = findViewById(R.id.tvClock)
         btnSettings = findViewById(R.id.btnSettings)
+
+        heroSpotlight = findViewById(R.id.heroSpotlight)
+        tvHeroBadge = findViewById(R.id.tvHeroBadge)
+        tvHeroActionHint = findViewById(R.id.tvHeroActionHint)
+        tvHeroTitle = findViewById(R.id.tvHeroTitle)
+        tvHeroSubtitle = findViewById(R.id.tvHeroSubtitle)
+        ivHeroPreview = findViewById(R.id.ivHeroPreview)
 
         rvMainCards = findViewById(R.id.rvMainCards)
         youtubeRowContainer = findViewById(R.id.youtubeRowContainer)
@@ -265,6 +290,7 @@ class MainActivity : AppCompatActivity() {
         tvSaverDate = findViewById(R.id.tvSaverDate)
         tvSaverWeather = findViewById(R.id.tvSaverWeather)
 
+        btnDefaultHomeBadge.setOnClickListener { showDefaultLauncherWizardDialog() }
         btnSearch.setOnClickListener { openSearchDialog() }
         btnSettings.setOnClickListener { settingsDialogs.showMainSettings() }
         weatherContainer.setOnClickListener { settingsDialogs.showCityDialog() }
@@ -284,6 +310,7 @@ class MainActivity : AppCompatActivity() {
         rvMainCards.layoutManager = SmoothTvLayoutManager(this)
         rvMainCards.adapter = mainAdapter
         rvMainCards.itemAnimator = null
+        rvMainCards.setItemViewCacheSize(4)
 
         youtubeAdapter = YouTubeVideoAdapter(
             scope = lifecycleScope,
@@ -298,6 +325,7 @@ class MainActivity : AppCompatActivity() {
         rvYoutubeVideos.layoutManager = SmoothTvLayoutManager(this)
         rvYoutubeVideos.adapter = youtubeAdapter
         rvYoutubeVideos.itemAnimator = null
+        rvYoutubeVideos.setItemViewCacheSize(4)
     }
 
     private fun initDialogs() {
@@ -327,8 +355,14 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
+    private fun updateDefaultHomeBadge() {
+        btnDefaultHomeBadge.visibility =
+            if (DefaultLauncherHelper.isDefaultHomeLauncher(this)) View.GONE else View.VISIBLE
+    }
+
     private fun checkAndPromptDefaultLauncher() {
         if (isFinishing || wizardPromptedThisSession) return
+        updateDefaultHomeBadge()
         if (prefs.dismissLauncherWizard) return
         if (!DefaultLauncherHelper.isDefaultHomeLauncher(this)) {
             wizardPromptedThisSession = true
@@ -498,6 +532,9 @@ class MainActivity : AppCompatActivity() {
         allAppsCard?.let { ordered.add(it) }
 
         mainAdapter.submitItems(ordered, prefs.largeTextMode)
+        if (lastFocusedCardType == null && ordered.isNotEmpty()) {
+            updateHeroSpotlight(ordered.first())
+        }
     }
 
     private fun handleCardClick(item: HomeCardItem) {
@@ -550,6 +587,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleCardFocus(item: HomeCardItem) {
         lastFocusedCardType = item.type
+        updateHeroSpotlight(item)
         if (item.type == CardType.YOUTUBE) {
             if (youtubeRowContainer.visibility != View.VISIBLE) {
                 youtubeRowContainer.alpha = 0f
@@ -561,6 +599,20 @@ class MainActivity : AppCompatActivity() {
             if (youtubeRowContainer.visibility == View.VISIBLE) {
                 youtubeRowContainer.visibility = View.GONE
             }
+        }
+    }
+
+    private fun updateHeroSpotlight(item: HomeCardItem) {
+        tvHeroBadge.text = item.badge?.takeIf { it.isNotBlank() } ?: "ÖNE ÇIKAN"
+        tvHeroActionHint.text = "${getString(R.string.hero_action_open)} • ${getString(R.string.hero_action_menu)}"
+        tvHeroTitle.text = item.title
+        tvHeroSubtitle.text = item.subtitle
+        if (item.appIcon != null) {
+            ivHeroPreview.setImageDrawable(item.appIcon)
+        } else if (item.iconRes != 0) {
+            ivHeroPreview.setImageResource(item.iconRes)
+        } else {
+            ivHeroPreview.setImageResource(R.drawable.ic_apps_grid)
         }
     }
 
@@ -612,33 +664,47 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyLargeTextStyling() {
         val large = prefs.largeTextMode
-        tvHomeHeading.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (large) 26f else 22f)
-        tvWeatherTemp.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (large) 19f else 16f)
+        tvHomeHeading.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (large) 25f else 21f)
+        tvHeroTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (large) 29f else 25f)
+        tvHeroSubtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (large) 16f else 14f)
+        tvWeatherTemp.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (large) 19f else 15f)
         tvClock.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (large) 28f else 24f)
-        tvYoutubeHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (large) 20f else 17f)
-        tvBottomHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (large) 15f else 13f)
+        tvYoutubeHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (large) 20f else 16f)
+        tvBottomHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (large) 14f else 12f)
         mainAdapter.setLargeText(large)
         youtubeAdapter.setLargeText(large)
     }
 
     private fun loadWallpaper() {
         val path = prefs.wallpaperPath
-        if (path.isBlank()) {
-            ivBackground.setImageResource(R.drawable.img_default_landscape)
-            currentBackgroundBitmap?.recycle()
-            currentBackgroundBitmap = null
-            return
-        }
         lifecycleScope.launch {
             val bmp = withContext(Dispatchers.IO) {
-                TvImageLoader.decodeSampledFile(path, 1920, 1080)
+                val custom = if (path.isNotBlank()) {
+                    TvImageLoader.decodeSampledFile(path, 1280, 720)
+                } else {
+                    null
+                }
+                custom ?: TvImageLoader.decodeSampledResource(
+                    this@MainActivity,
+                    R.drawable.img_default_landscape,
+                    960,
+                    540
+                )
             }
+            if (isFinishing || isDestroyed) {
+                bmp?.recycle()
+                return@launch
+            }
+            val previous = currentBackgroundBitmap
             if (bmp != null) {
                 ivBackground.setImageBitmap(bmp)
-                currentBackgroundBitmap?.recycle()
                 currentBackgroundBitmap = bmp
             } else {
-                ivBackground.setImageResource(R.drawable.img_default_landscape)
+                ivBackground.setImageDrawable(null)
+                currentBackgroundBitmap = null
+            }
+            if (previous != null && previous !== bmp && !previous.isRecycled) {
+                previous.recycle()
             }
         }
     }
